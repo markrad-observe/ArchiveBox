@@ -1,6 +1,7 @@
 __package__ = 'archivebox.core'
 
 import ipaddress
+import time
 from django.utils import timezone
 from django.contrib.auth.middleware import RemoteUserMiddleware
 from django.core.exceptions import ImproperlyConfigured
@@ -58,3 +59,47 @@ class ReverseProxyAuthMiddleware(RemoteUserMiddleware):
 
             if ipaddress.ip_address(ip) in network:
                 return super().process_request(request)
+
+
+def OpenTelemetryMetricsMiddleware(get_response):
+    """Middleware to collect OpenTelemetry metrics for HTTP requests."""
+    def middleware(request):
+        start_time = time.time()
+
+        response = get_response(request)
+
+        # Record metrics
+        try:
+            from archivebox.metrics import get_metrics
+            metrics = get_metrics()
+            if metrics:
+                duration = time.time() - start_time
+
+                # Get request/response sizes
+                request_size = len(request.body) if hasattr(request, 'body') else 0
+                response_size = len(response.content) if hasattr(response, 'content') else 0
+
+                # Normalize path to avoid high cardinality
+                path = request.path
+                if path.startswith('/archive/'):
+                    path = '/archive/*'
+                elif path.startswith('/api/'):
+                    path = '/api/*'
+                elif path.startswith('/admin/'):
+                    path = '/admin/*'
+
+                metrics.record_http_request(
+                    method=request.method,
+                    path=path,
+                    status_code=response.status_code,
+                    duration=duration,
+                    request_size=request_size,
+                    response_size=response_size
+                )
+        except Exception:
+            # Don't fail the request if metrics collection fails
+            pass
+
+        return response
+
+    return middleware

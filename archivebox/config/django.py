@@ -156,6 +156,20 @@ def setup_django(check_db=False, in_memory_db=False) -> None:
 
                 bump_startup_progress_bar()
 
+                # OpenTelemetry instrumentation setup
+                try:
+                    from archivebox.otel import setup_instrumentation, is_instrumentation_enabled
+                    if is_instrumentation_enabled():
+                        logger, tracer, meter = setup_instrumentation(
+                            service_name="archivebox",
+                            service_version=CONSTANTS.VERSION
+                        )
+                        logger.info(f'Started ArchiveBox v{CONSTANTS.VERSION} with OpenTelemetry instrumentation',
+                                  extra={'argv': sys.argv})
+                except Exception as e:
+                    # Don't fail startup if OpenTelemetry setup fails
+                    print(f'[!] Warning: OpenTelemetry setup failed: {e}')
+
                 # https://docs.pydantic.dev/logfire/integrations/django/ Logfire Debugging
                 # if settings.DEBUG_LOGFIRE:
                 #     from opentelemetry.instrumentation.sqlite3 import SQLite3Instrumentor

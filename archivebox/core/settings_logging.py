@@ -52,6 +52,29 @@ class CustomOutboundWebhookLogFormatter(logging.Formatter):
         return result.replace('HTTP Request: ', 'OutboundWebhook: ')
 
 
+class OpenTelemetryFormatter(logging.Formatter):
+    """Custom formatter that includes OpenTelemetry trace and span IDs."""
+
+    def format(self, record):
+        # Add trace context to log record if available
+        try:
+            from opentelemetry import trace
+            span = trace.get_current_span()
+            if span and span.is_recording():
+                span_context = span.get_span_context()
+                record.trace_id = f"{span_context.trace_id:032x}"
+                record.span_id = f"{span_context.span_id:016x}"
+            else:
+                record.trace_id = "0" * 32
+                record.span_id = "0" * 16
+        except Exception:
+            # If OpenTelemetry is not available or fails, use empty values
+            record.trace_id = "0" * 32
+            record.span_id = "0" * 16
+
+        return super().format(record)
+
+
 ERROR_LOG = tempfile.NamedTemporaryFile().name
 
 LOGS_DIR = CONSTANTS.LOGS_DIR
@@ -81,6 +104,16 @@ SETTINGS_LOGGING = {
             "datefmt": "[%Y-%m-%d %H:%M:%S]",
             # "format": "{asctime} {levelname} {module} {name} {message} {username}",
             "format": "%(name)s %(message)s",
+        },
+        "rich_with_trace": {
+            "()": OpenTelemetryFormatter,
+            "datefmt": "[%Y-%m-%d %H:%M:%S]",
+            "format": "%(name)s [trace_id=%(trace_id)s span_id=%(span_id)s] %(message)s",
+        },
+        "json_with_trace": {
+            "()": OpenTelemetryFormatter,
+            "format": '{"timestamp": "%(asctime)s", "level": "%(levelname)s", "logger": "%(name)s", "trace_id": "%(trace_id)s", "span_id": "%(span_id)s", "message": "%(message)s"}',
+            "datefmt": "%Y-%m-%dT%H:%M:%S.%fZ",
         },
         "outbound_webhooks": {
             "()": CustomOutboundWebhookLogFormatter,
@@ -126,7 +159,7 @@ SETTINGS_LOGGING = {
             "filename": ERROR_LOG,
             "maxBytes": 1024 * 1024 * 25,  # 25 MB
             "backupCount": 10,
-            "formatter": "rich",
+            "formatter": "json_with_trace",
             "filters": ["noisyrequestsfilter"],
         },
         "outbound_webhooks": {
